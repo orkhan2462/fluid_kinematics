@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fluid Kinematics Simulation</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            height: 100vh;
+            background-color: #1e1e1e;
+            color: #ffffff;
+            overflow: hidden;
+        }
+        #canvas-container {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            position: relative;
+        }
+        canvas {
+            background-color: #2d2d2d;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+            border: 1px solid #444;
+            cursor: grab; /* Indicates draggable area */
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+        #control-panel {
+            width: 320px;
+            background-color: #252526;
+            border-left: 1px solid #333;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            box-shadow: -2px 0 5px rgba(0,0,0,0.2);
+        }
+        h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 1px solid #444; padding-bottom: 10px; }
+        .control-group { display: flex; flex-direction: column; gap: 5px; }
+        label { font-size: 0.9rem; color: #ccc; }
+        input[type="range"] { width: 100%; }
+        .value-display { font-size: 0.8rem; color: #4daafc; font-family: monospace; }
+        button {
+            padding: 12px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 1rem;
+            transition: background-color 0.2s;
+        }
+        button:hover { background-color: #218838; }
+        button.danger { background-color: #c9302c; font-size: 0.9rem; padding: 10px; }
+        button.danger:hover { background-color: #d9534f; }
+        button.paused { background-color: #0e639c; }
+        button.paused:hover { background-color: #1177bb; }
+        .equation { background: #111; padding: 10px; border-radius: 4px; font-family: monospace; font-size: 0.9rem; text-align: center; color: #d4d4d4; }
+        .instruction { font-size: 0.85rem; color: #ffeb3b; text-align: center; margin-bottom: 5px; }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container">
+    <canvas id="simCanvas" width="800" height="800"></canvas>
+</div>
+
+<div id="control-panel">
+    <h2>Control Panel</h2>
+    
+    <div class="equation">
+        V = u i + v j<br>
+        u = x²<br>
+        v = -2xy - 1
+    </div>
+
+    <div class="instruction">
+        🖱️ Click and drag the blue square on the canvas to set its starting position.
+    </div>
+
+    <button id="btnPlayPause">Run Simulation</button>
+    <button id="btnReset" class="danger">Reset Element</button>
+
+    <hr style="border-color: #444; width: 100%;">
+
+    <div class="control-group">
+        <label>Initial X Position <span id="initXVal" class="value-display">1.00</span></label>
+        <input type="range" id="initX" min="-8" max="8" step="0.01" value="1.00">
+    </div>
+
+    <div class="control-group">
+        <label>Initial Y Position <span id="initYVal" class="value-display">1.00</span></label>
+        <input type="range" id="initY" min="-8" max="8" step="0.01" value="1.00">
+    </div>
+
+    <div class="control-group">
+        <label>Element Width <span id="widthVal" class="value-display">1.0</span></label>
+        <input type="range" id="elemWidth" min="0.2" max="3" step="0.1" value="1.0">
+    </div>
+
+    <div class="control-group">
+        <label>Element Height <span id="heightVal" class="value-display">1.0</span></label>
+        <input type="range" id="elemHeight" min="0.2" max="3" step="0.1" value="1.0">
+    </div>
+    
+    <hr style="border-color: #444; width: 100%;">
+
+    <div class="control-group">
+        <label>Simulation Speed (dt) <span id="dtVal" class="value-display">0.020</span></label>
+        <input type="range" id="dt" min="0.001" max="0.1" step="0.001" value="0.020">
+    </div>
+
+    <div class="control-group">
+        <label>Scale (Zoom) <span id="scaleVal" class="value-display">50</span></label>
+        <input type="range" id="scale" min="10" max="150" step="1" value="50">
+    </div>
+
+    <div class="control-group" style="flex-direction: row; align-items: center; gap: 10px; margin-top: 10px;">
+        <input type="checkbox" id="showVectors" checked>
+        <label for="showVectors">Show Vector Field</label>
+    </div>
+
+</div>
+
+<script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // UI Elements
+    const dtInput = document.getElementById('dt');
+    const scaleInput = document.getElementById('scale');
+    const initXInput = document.getElementById('initX');
+    const initYInput = document.getElementById('initY');
+    const elemWidthInput = document.getElementById('elemWidth');
+    const elemHeightInput = document.getElementById('elemHeight');
+    const showVectorsInput = document.getElementById('showVectors');
+    const btnPlayPause = document.getElementById('btnPlayPause');
+    const btnReset = document.getElementById('btnReset');
+
+    // Display elements
+    const dtVal = document.getElementById('dtVal');
+    const scaleVal = document.getElementById('scaleVal');
+    const initXVal = document.getElementById('initXVal');
+    const initYVal = document.getElementById('initYVal');
+    const widthVal = document.getElementById('widthVal');
+    const heightVal = document.getElementById('heightVal');
+
+    // State variables
+    let isPlaying = false; // Start paused
+    let isDragging = false;
+    let scale = parseFloat(scaleInput.value); 
+    let timeStep = parseFloat(dtInput.value);
+    
+    // Geometry
+    const pointsPerEdge = 25; 
+    let particles = [];
+    let trail = [];
+
+    // Velocity Field Equation
+    function getVelocity(x, y) {
+        return {
+            u: x * x,
+            v: -2 * x * y - 1
+        };
+    }
+
+    // Runge-Kutta 4th Order Integration
+    function rk4(p, dt) {
+        let k1 = getVelocity(p.x, p.y);
+        let k2 = getVelocity(p.x + 0.5 * dt * k1.u, p.y + 0.5 * dt * k1.v);
+        let k3 = getVelocity(p.x + 0.5 * dt * k2.u, p.y + 0.5 * dt * k2.v);
+        let k4 = getVelocity(p.x + dt * k3.u, p.y + dt * k3.v);
+        
+        return {
+            x: p.x + (dt / 6) * (k1.u + 2 * k2.u + 2 * k3.u + k4.u),
+            y: p.y + (dt / 6) * (k1.v + 2 * k2.v + 2 * k3.v + k4.v)
+        };
+    }
+
+    // Initialize fluid element
+    function initElement() {
+        particles = [];
+        trail = [];
+        const cx = parseFloat(initXInput.value);
+        const cy = parseFloat(initYInput.value);
+        const w = parseFloat(elemWidthInput.value);
+        const h = parseFloat(elemHeightInput.value);
+        
+        const x0 = cx - w/2;
+        const x1 = cx + w/2;
+        const y0 = cy - h/2;
+        const y1 = cy + h/2;
+
+        for(let i=0; i<pointsPerEdge; i++) particles.push({x: x0 + (x1-x0)*(i/pointsPerEdge), y: y1});
+        for(let i=0; i<pointsPerEdge; i++) particles.push({x: x1, y: y1 - (y1-y0)*(i/pointsPerEdge)});
+        for(let i=0; i<pointsPerEdge; i++) particles.push({x: x1 - (x1-x0)*(i/pointsPerEdge), y: y0});
+        for(let i=0; i<pointsPerEdge; i++) particles.push({x: x0, y: y0 + (y1-y0)*(i/pointsPerEdge)});
+        
+        if(!isPlaying) draw(); // Force a draw if paused so we see the reset immediately
+    }
+
+    // Coordinate transformations
+    function toCanvas(x, y) {
+        return {
+            cx: canvas.width / 2 + x * scale,
+            cy: canvas.height / 2 - y * scale
+        };
+    }
+    function fromCanvas(cx, cy) {
+        return {
+            x: (cx - canvas.width / 2) / scale,
+            y: -(cy - canvas.height / 2) / scale
+        };
+    }
+
+    // --- Drag and Drop Logic ---
+    function getMousePos(evt) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+            x: evt.clientX - rect.left,
+            y: evt.clientY - rect.top
+        };
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        const mousePos = getMousePos(e);
+        const mathPos = fromCanvas(mousePos.x, mousePos.y);
+        
+        const cx = parseFloat(initXInput.value);
+        const cy = parseFloat(initYInput.value);
+        const w = parseFloat(elemWidthInput.value);
+        const h = parseFloat(elemHeightInput.value);
+
+        // Check if click is inside the current fluid element bounding box
+        if (mathPos.x >= cx - w/2 && mathPos.x <= cx + w/2 &&
+            mathPos.y >= cy - h/2 && mathPos.y <= cy + h/2) {
+            
+            isDragging = true;
+            isPlaying = false; // Pause simulation while dragging
+            btnPlayPause.innerText = "Run Simulation";
+            btnPlayPause.className = "";
+            btnPlayPause.style.backgroundColor = "#28a745"; // Green for ready to run
+        }
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        if (isDragging) {
+            const mousePos = getMousePos(e);
+            const mathPos = fromCanvas(mousePos.x, mousePos.y);
+
+            // Update UI sliders to match dragged position
+            initXInput.value = mathPos.x.toFixed(2);
+            initYInput.value = mathPos.y.toFixed(2);
+            initXVal.innerText = mathPos.x.toFixed(2);
+            initYVal.innerText = mathPos.y.toFixed(2);
+
+            initElement(); // Redraw element at mouse cursor
+        }
+    });
+
+    canvas.addEventListener('mouseup', () => isDragging = false);
+    canvas.addEventListener('mouseleave', () => isDragging = false);
+
+    // --- Drawing functions ---
+    function drawVectorField() {
+        if (!showVectorsInput.checked) return;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = 1;
+        
+        const step = 1.0; 
+        const maxUnits = (canvas.width / 2) / scale;
+        
+        for (let x = -maxUnits; x <= maxUnits; x += step) {
+            for (let y = -maxUnits; y <= maxUnits; y += step) {
+                let v = getVelocity(x, y);
+                let mag = Math.sqrt(v.u*v.u + v.v*v.v);
+                if (mag > 0) {
+                    let uNorm = v.u / mag;
+                    let vNorm = v.v / mag;
+                    
+                    let drawLen = Math.min(mag * 0.2, step * 0.8); 
+                    
+                    let start = toCanvas(x, y);
+                    let end = toCanvas(x + uNorm * drawLen, y + vNorm * drawLen);
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(start.cx, start.cy);
+                    ctx.lineTo(end.cx, end.cy);
+                    ctx.stroke();
+                    
+                    let angle = Math.atan2(-vNorm, uNorm); 
+                    ctx.beginPath();
+                    ctx.moveTo(end.cx, end.cy);
+                    ctx.lineTo(end.cx - 4 * Math.cos(angle - Math.PI/6), end.cy - 4 * Math.sin(angle - Math.PI/6));
+                    ctx.lineTo(end.cx - 4 * Math.cos(angle + Math.PI/6), end.cy - 4 * Math.sin(angle + Math.PI/6));
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+                    ctx.fill();
+                }
+            }
+        }
+    }
+
+    function drawAxes() {
+        ctx.strokeStyle = '#555';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height/2);
+        ctx.lineTo(canvas.width, canvas.height/2);
+        ctx.moveTo(canvas.width/2, 0);
+        ctx.lineTo(canvas.width/2, canvas.height);
+        ctx.stroke();
+    }
+
+    function update() {
+        if (!isPlaying || isDragging) return;
+
+        let cmX = 0, cmY = 0;
+        
+        for (let i = 0; i < particles.length; i++) {
+            particles[i] = rk4(particles[i], timeStep);
+            cmX += particles[i].x;
+            cmY += particles[i].y;
+        }
+        
+        cmX /= particles.length;
+        cmY /= particles.length;
+        
+        trail.push({x: cmX, y: cmY});
+        if (trail.length > 300) trail.shift();
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        drawAxes();
+        drawVectorField();
+
+        if (trail.length > 1) {
+            ctx.beginPath();
+            let startCanvas = toCanvas(trail[0].x, trail[0].y);
+            ctx.moveTo(startCanvas.cx, startCanvas.cy);
+            for (let i = 1; i < trail.length; i++) {
+                let pt = toCanvas(trail[i].x, trail[i].y);
+                ctx.lineTo(pt.cx, pt.cy);
+            }
+            ctx.strokeStyle = 'rgba(255, 165, 0, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        if (particles.length > 0) {
+            ctx.beginPath();
+            let firstPt = toCanvas(particles[0].x, particles[0].y);
+            ctx.moveTo(firstPt.cx, firstPt.cy);
+            
+            for (let i = 1; i < particles.length; i++) {
+                let pt = toCanvas(particles[i].x, particles[i].y);
+                ctx.lineTo(pt.cx, pt.cy);
+            }
+            ctx.closePath();
+            
+            ctx.fillStyle = 'rgba(77, 170, 252, 0.5)';
+            ctx.fill();
+            ctx.strokeStyle = '#4daafc';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+    }
+
+    function loop() {
+        update();
+        if(isPlaying || isDragging) draw(); // Only continuously draw if needed to save CPU
+        requestAnimationFrame(loop);
+    }
+
+    // Event Listeners for Control Panel
+    function updateVal(inputElem, displayElem) {
+        inputElem.addEventListener('input', (e) => {
+            displayElem.innerText = parseFloat(e.target.value).toFixed(inputElem.step.length > 2 ? 3 : 2);
+        });
+    }
+
+    updateVal(dtInput, dtVal);
+    updateVal(scaleInput, scaleVal);
+    updateVal(initXInput, initXVal);
+    updateVal(initYInput, initYVal);
+    updateVal(elemWidthInput, widthVal);
+    updateVal(elemHeightInput, heightVal);
+
+    dtInput.addEventListener('input', (e) => timeStep = parseFloat(e.target.value));
+    scaleInput.addEventListener('input', (e) => {
+        scale = parseFloat(e.target.value);
+        if(!isPlaying) draw();
+    });
+    
+    showVectorsInput.addEventListener('change', () => {
+        if(!isPlaying) draw();
+    });
+
+    [initXInput, initYInput, elemWidthInput, elemHeightInput].forEach(input => {
+        input.addEventListener('input', () => {
+            // Automatically pause and reset if user uses sliders
+            isPlaying = false;
+            btnPlayPause.innerText = "Run Simulation";
+            btnPlayPause.className = "";
+            btnPlayPause.style.backgroundColor = "#28a745";
+            initElement();
+        });
+    });
+
+    btnPlayPause.addEventListener('click', () => {
+        isPlaying = !isPlaying;
+        if (isPlaying) {
+            btnPlayPause.innerText = "Pause Simulation";
+            btnPlayPause.className = "paused";
+            btnPlayPause.style.backgroundColor = ""; // revert to CSS default
+        } else {
+            btnPlayPause.innerText = "Resume Simulation";
+            btnPlayPause.className = "";
+            btnPlayPause.style.backgroundColor = "#28a745";
+        }
+    });
+
+    btnReset.addEventListener('click', () => {
+        isPlaying = false;
+        btnPlayPause.innerText = "Run Simulation";
+        btnPlayPause.className = "";
+        btnPlayPause.style.backgroundColor = "#28a745";
+        initElement();
+    });
+
+    // Initialize and start loop
+    initElement();
+    loop();
+</script>
+</body>
+</html>
